@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+﻿import React, { useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { db } from '../utils/db';
 import { Lock, AlertCircle, CheckCircle, Eye, EyeOff } from 'lucide-react';
@@ -66,11 +66,15 @@ export default function ForceChangePassword() {
       }
 
       // Atualizar senha diretamente (sem hash por enquanto)
-      await db.updateUser(userId, {
+      const updatedUser = {
         ...user,
         passwordHash: newPassword,
         mustResetPassword: false
-      });
+      };
+      
+      const allUsers = db.getUsers();
+      const updated = allUsers.map(u => u.id === userId ? updatedUser : u);
+      await db.setUsers(updated);
 
       alert('Senha alterada com sucesso! Faça login com sua nova senha.');
       navigate('/login');

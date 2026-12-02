@@ -112,7 +112,7 @@ const getThisMonday = (): string => {
 export default function AdminDashboard() {
   const navigate = useNavigate();
   const [adminUser] = useState(db.getCurrentUser());
-  const [activeTab, setActiveTab] = useState<'overview' | 'map' | 'users' | 'establishments' | 'requests' | 'schedules' | 'deliveries' | 'finance' | 'reports'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'map' | 'users' | 'establishments' | 'requests' | 'schedules' | 'deliveries' | 'finance' | 'reports' | 'terms'>('overview');
 
   const [users, setUsers] = useState<User[]>([]);
   const [establishments, setEstablishments] = useState<Establishment[]>([]);

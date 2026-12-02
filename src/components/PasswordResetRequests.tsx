@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+﻿import React, { useState, useEffect } from 'react';
 import { supabase, db } from '../utils/db';
 import { KeyRound, CheckCircle, XCircle, Clock, AlertCircle, Copy, Check } from 'lucide-react';
 
@@ -71,11 +71,15 @@ export default function PasswordResetRequests() {
       }
 
       // Atualizar senha e marcar para reset obrigatório
-      await db.updateUser(request.user_id, {
+      const updatedUser = {
         ...user,
-        passwordHash: tempPassword, // Senha temporária em texto plano (será trocada)
+        passwordHash: tempPassword,
         mustResetPassword: true
-      });
+      };
+      
+      const allUsers = db.getUsers();
+      const updated = allUsers.map(u => u.id === request.user_id ? updatedUser : u);
+      await db.setUsers(updated);
 
       // Marcar solicitação como aprovada
       await supabase
