@@ -1,8 +1,9 @@
-"use client";
+﻿"use client";
 
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { db, User, Establishment, Schedule, Delivery, PartnerRequest, RiderLocation, getDeliveryOperationalDate, isSameDayString } from '../utils/db';
+import SignedTermsViewer from '../components/SignedTermsViewer';
 import { realtimeGps } from '../utils/realtimeGps';
 import { 
   Users, 
@@ -57,7 +58,8 @@ import {
   FileSpreadsheet,
   CheckSquare,
   Square,
-  X
+  X,
+  AlertTriangle
 } from 'lucide-react';
 
 import L from 'leaflet';
@@ -139,15 +141,10 @@ export default function AdminDashboard() {
   const [delFilterMode, setDelFilterMode] = useState<'smart_shift' | 'date_range' | 'all'>('smart_shift');
   const [delSmartDate, setDelSmartDate] = useState<string>(() => {
     const date = db.getOperationalDateString();
-    console.log('🗓️ INIT delSmartDate:', date);
     return date;
   });
   const [delSmartPeriod, setDelSmartPeriod] = useState<'all_shifts' | 'night_shift' | 'morning_shift' | 'afternoon_shift'>('all_shifts');
 
-  // 🔍 DEBUG: Monitor delSmartDate changes
-  useEffect(() => {
-    console.log('🔄 delSmartDate CHANGED:', delSmartDate);
-  }, [delSmartDate]);
 
   const [delRiderFilter, setDelRiderFilter] = useState<string>('all');
   const [delEstFilter, setDelEstFilter] = useState<string>('all');
@@ -183,6 +180,8 @@ export default function AdminDashboard() {
 
   const [visiblePasswords, setVisiblePasswords] = useState<Record<string, boolean>>({});
 
+  const [showSignedTermsViewer, setShowSignedTermsViewer] = useState(false);
+  const [selectedSignedTerms, setSelectedSignedTerms] = useState<{name: string; email: string; signature: string; acceptedAt: string; version: string} | null>(null);
   const [showUserModal, setShowUserModal] = useState(false);
   const [editingUser, setEditingUser] = useState<User | null>(null);
   const [userForm, setUserForm] = useState({
@@ -257,33 +256,9 @@ export default function AdminDashboard() {
     const currentEsts = db.getEstablishments();
     const currentSchedules = db.getSchedules();
     const rawDeliveries = db.getDeliveries();
-    
-    console.log(`📊 AdminDashboard loadData: ${rawDeliveries.length} corridas brutas do db.getDeliveries()`);
-    
-    // 🔍 DEBUG ESPECÍFICO: Rastrear corridas sumidas do dia 12/10/2026
-    const missingOrders = ['1339', '1226', '4765', '9042'];
-    const dateFilter = '2026-10-12';
-    const foundMissing = rawDeliveries.filter(d => 
-      d.date.startsWith(dateFilter) && 
-      missingOrders.includes(d.orderNumber || '')
-    );
-    console.log(`🔍 DEBUG AdminDashboard (12/10):`, {
-      buscando: missingOrders,
-      encontradas: foundMissing.map(d => ({
-        orderNumber: d.orderNumber,
-        time: d.time,
-        value: d.value,
-        status: d.status,
-        riderId: d.riderId
-      })),
-      total_dia: rawDeliveries.filter(d => d.date.startsWith(dateFilter)).length
-    });
-    
-    // 🔧 CORREÇÃO: Não deduplicar - todas as entregas devem aparecer mesmo com IDs duplicados
-    // (O problema de IDs duplicados deve ser corrigido no banco de dados ou na geração de IDs)
+
     const currentDeliveries = rawDeliveries;
     
-    console.log(`📊 AdminDashboard loadData: ${currentDeliveries.length} corridas carregadas (sem deduplicação)`);
     
     const rawRequests = db.getPartnerRequests();
     const locations = db.getRiderLocations();
@@ -318,7 +293,6 @@ export default function AdminDashboard() {
     
     // 🔧 CORREÇÃO: Busca inicial do Supabase ao montar
     db.pullFromSupabase().then(() => {
-      console.log('✅ AdminDashboard: Dados iniciais carregados do Supabase');
       loadData();
     });
 
@@ -331,7 +305,6 @@ export default function AdminDashboard() {
 
     // 🔧 CORREÇÃO: Listener para atualizações de polling e foreground
     const handlePollingUpdate = () => {
-      console.log('🔄 AdminDashboard: Polling encontrou updates - forçando re-render');
       // ❌ NÃO chamar db.pullFromSupabase() aqui (muito lento!)
       // O realtimeGps já notificou os listeners via subscribeToLocations
       
@@ -343,11 +316,9 @@ export default function AdminDashboard() {
       }
     };
     const handleForegroundUpdate = () => {
-      console.log('📱 AdminDashboard: App voltou ao foreground, sincronizando...');
       db.pullFromSupabase().then(() => loadData());
     };
     const handleBackgroundCatchup = () => {
-      console.log('🔄 [DEV] AdminDashboard: Catch-up de background concluído - atualizando mapa');
       loadData(); // Recarregar dados para refletir todas as atualizações perdidas
     };
     window.addEventListener('gps-polling-update', handlePollingUpdate);
@@ -355,14 +326,11 @@ export default function AdminDashboard() {
     window.addEventListener('gps-background-catchup', handleBackgroundCatchup);
 
     const unsubscribeLocation = realtimeGps.subscribeToLocations((payload) => {
-      console.log('📡 AdminDashboard: Atualização GPS recebida:', payload.riderName, payload.lat, payload.lng);
-      
       // ✅ CRÍTICO: Atualizar marcador IMEDIATAMENTE sem esperar loadData()
       const map = mapRef.current;
       if (map && markersRef.current[payload.riderId]) {
         const marker = markersRef.current[payload.riderId];
         marker.setLatLng([payload.lat, payload.lng]);
-        console.log('✅ Marcador atualizado no mapa:', payload.riderName);
       }
       
       // Atualizar state para refletir em outros componentes
@@ -391,7 +359,6 @@ export default function AdminDashboard() {
     });
 
     const unsubscribeOffline = realtimeGps.subscribeToOffline((payload) => {
-      console.log('❌ AdminDashboard: Motoboy offline:', payload.riderId);
       if (mapRef.current && markersRef.current[payload.riderId]) {
         mapRef.current.removeLayer(markersRef.current[payload.riderId]);
         delete markersRef.current[payload.riderId];
@@ -462,22 +429,10 @@ export default function AdminDashboard() {
 
   const onlineRiderLocations = riderLocations.filter(loc => {
     if (!loc.lat || !loc.lng || isNaN(loc.lat) || isNaN(loc.lng)) {
-      console.log('❌ Localização inválida (lat/lng):', loc);
       return false;
     }
     const timeDiff = loc.updatedAt ? Date.now() - new Date(loc.updatedAt).getTime() : Infinity;
     const absTimeDiff = Math.abs(timeDiff); // Aceita timestamps futuros (diferença de relógio/timezone)
-    
-    console.log('🔍 Verificando localização:', {
-      riderId: loc.riderId,
-      riderName: loc.riderName,
-      updatedAt: loc.updatedAt,
-      timeDiff: timeDiff,
-      absTimeDiff: absTimeDiff,
-      threshold: ONLINE_THRESHOLD_MS,
-      isOnline: absTimeDiff <= ONLINE_THRESHOLD_MS
-    });
-    
     return absTimeDiff <= ONLINE_THRESHOLD_MS;
   });
 
@@ -1322,29 +1277,22 @@ export default function AdminDashboard() {
     
     // Filtra primeiro para considerar apenas o contexto visível
     let contextDeliveries = deliveries.filter(d => d.status !== 'cancelled');
-    
-    console.log('🔍 orderNumberCountMap: delFilterMode=', delFilterMode, 'delSmartDate=', delSmartDate);
-    console.log('🔍 orderNumberCountMap: ANTES filtro =', contextDeliveries.length, 'corridas');
-    
     // Se estiver no modo smart_shift com data específica, conta apenas corridas desse dia operacional
     if (delFilterMode === 'smart_shift' && delSmartDate) {
       contextDeliveries = contextDeliveries.filter(d => {
         const opDate = getDeliveryOperationalDate(d.date, d.time);
         return opDate === delSmartDate;
       });
-      console.log('🔍 orderNumberCountMap: DEPOIS filtro smart_shift =', contextDeliveries.length, 'corridas para', delSmartDate);
     }
     // Se estiver em modo de intervalo, conta apenas corridas do intervalo
     else if (delFilterMode === 'date_range' && delDateFrom && delDateTo) {
       contextDeliveries = contextDeliveries.filter(d => d.date >= delDateFrom && d.date <= delDateTo);
-      console.log('🔍 orderNumberCountMap: DEPOIS filtro date_range =', contextDeliveries.length, 'corridas');
     }
     
     // 🔥 DEDUPLICAÇÃO POR ID - Remove corridas duplicadas ANTES de contar
     const seenIds = new Set<string>();
     const deduplicatedDeliveries = contextDeliveries.filter(d => {
       if (seenIds.has(d.id)) {
-        console.log(`🗑️ orderNumberCountMap: Removendo duplicata ID=${d.id.substring(0, 12)}, orderNumber=${d.orderNumber}`);
         return false;
       }
       seenIds.add(d.id);
@@ -1352,7 +1300,6 @@ export default function AdminDashboard() {
     });
     
     if (deduplicatedDeliveries.length < contextDeliveries.length) {
-      console.log(`✅ orderNumberCountMap: Deduplicação removeu ${contextDeliveries.length - deduplicatedDeliveries.length} duplicatas`);
     }
     
     // Conta as ocorrências por número de pedido usando dados DEDUPLICADOS
@@ -1368,7 +1315,6 @@ export default function AdminDashboard() {
     // Log apenas números que aparecem mais de uma vez
     const duplicates = Array.from(map.entries()).filter(([_, count]) => count > 1);
     if (duplicates.length > 0) {
-      console.log('🔍 orderNumberCountMap: Números repetidos =', duplicates);
     }
     
     return map;
@@ -1383,7 +1329,6 @@ export default function AdminDashboard() {
     
     // Log apenas para número 4227
     if (num === '4227') {
-      console.log(`🎯 getOrderRepeatCount #4227: opDate=${opDate}, key=${key}, count=${count}`);
     }
     
     return count;
@@ -1488,17 +1433,11 @@ export default function AdminDashboard() {
   });
 
   const financeFilteredDeliveries = deliveries.filter(d => {
-    // 🔍 DEBUG: Rastrear corridas sumidas
-    const missingOrders = ['1339', '1226', '4765', '9042'];
-    const isMissing = missingOrders.includes(d.orderNumber || '');
-    
     if (d.status !== 'active') {
-      if (isMissing) console.log(`❌ Corrida #${d.orderNumber} REMOVIDA: status !== 'active' (status: ${d.status})`);
       return false;
     }
 
     if (d.date < financeBounds.start || d.date > financeBounds.end) {
-      if (isMissing) console.log(`❌ Corrida #${d.orderNumber} REMOVIDA: fora do período (${d.date} vs ${financeBounds.start}-${financeBounds.end})`);
       return false;
     }
 
@@ -1508,43 +1447,33 @@ export default function AdminDashboard() {
     if (financeFeatureFilter === 'same_order_number') {
       const repeats = getOrderRepeatCount(d);
       if (repeats <= 1) {
-        if (isMissing) console.log(`❌ Corrida #${d.orderNumber} REMOVIDA: featureFilter='same_order_number' mas repeats=${repeats}`);
         return false;
       }
     } else if (financeFeatureFilter === 'with_additional' && (!d.additionalValue || Number(d.additionalValue) <= 0)) {
-      if (isMissing) console.log(`❌ Corrida #${d.orderNumber} REMOVIDA: featureFilter='with_additional' mas additionalValue=${d.additionalValue}`);
       return false;
     } else if (financeFeatureFilter === 'linked' && (d.deliveryType !== 'same_address' && !d.linkedOrderNumber && Number(d.value) !== 4)) {
-      if (isMissing) console.log(`❌ Corrida #${d.orderNumber} REMOVIDA: featureFilter='linked' mas não é same_address`);
       return false;
     } else if (financeFeatureFilter === 'standard' && (d.deliveryType === 'same_address' || Boolean(d.linkedOrderNumber) || Number(d.value) === 4 || (d.additionalValue && Number(d.additionalValue) > 0))) {
-      if (isMissing) console.log(`❌ Corrida #${d.orderNumber} REMOVIDA: featureFilter='standard' mas é same_address ou com adicional`);
       return false;
     }
 
     // Filtro de cobrança no fechamento
     if (financePaymentFilter === 'to_collect' && d.paymentMethod === 'already_paid') {
-      if (isMissing) console.log(`❌ Corrida #${d.orderNumber} REMOVIDA: paymentFilter='to_collect' mas paymentMethod='already_paid'`);
       return false;
     }
     if (financePaymentFilter === 'money' && d.paymentMethod !== 'money') {
-      if (isMissing) console.log(`❌ Corrida #${d.orderNumber} REMOVIDA: paymentFilter='money' mas paymentMethod=${d.paymentMethod}`);
       return false;
     }
     if (financePaymentFilter === 'card' && d.paymentMethod !== 'card_debit' && d.paymentMethod !== 'card_credit') {
-      if (isMissing) console.log(`❌ Corrida #${d.orderNumber} REMOVIDA: paymentFilter='card' mas paymentMethod=${d.paymentMethod}`);
       return false;
     }
     if (financePaymentFilter === 'pix' && d.paymentMethod !== 'pix_delivery') {
-      if (isMissing) console.log(`❌ Corrida #${d.orderNumber} REMOVIDA: paymentFilter='pix' mas paymentMethod=${d.paymentMethod}`);
       return false;
     }
     if (financePaymentFilter === 'already_paid' && d.paymentMethod && d.paymentMethod !== 'already_paid') {
-      if (isMissing) console.log(`❌ Corrida #${d.orderNumber} REMOVIDA: paymentFilter='already_paid' mas paymentMethod=${d.paymentMethod}`);
       return false;
     }
 
-    if (isMissing) console.log(`✅ Corrida #${d.orderNumber} PASSOU em todos os filtros!`);
     return true;
   });
 
@@ -1969,7 +1898,6 @@ export default function AdminDashboard() {
   );
   
   if (beforeDedup !== uniqueDeliveries.length) {
-    console.log(`🔧 Deduplicação: ${beforeDedup} corridas -> ${uniqueDeliveries.length} únicas (${beforeDedup - uniqueDeliveries.length} duplicatas removidas)`);
   }
 
   const sortedDeliveries = uniqueDeliveries.sort((a, b) => {
@@ -2178,6 +2106,16 @@ export default function AdminDashboard() {
             <BarChart3 className="h-5 w-5" />
             <span>Relatórios</span>
           </button>
+
+          <button
+            onClick={() => setActiveTab('terms')}
+            className={`w-full flex items-center space-x-3 px-4 py-3 rounded-lg text-sm font-medium transition-colors ${
+              activeTab === 'terms' ? 'bg-indigo-50 text-indigo-700' : 'text-slate-600 hover:bg-slate-50'
+            }`}
+          >
+            <AlertTriangle className="h-5 w-5" />
+            <span>Termos Assinados</span>
+          </button>
         </div>
 
         {/* Mobile Navigation bar com rolagem horizontal para acomodar todas as 9 abas perfeitamente */}
@@ -2278,6 +2216,16 @@ export default function AdminDashboard() {
           >
             <BarChart3 className="h-3.5 w-3.5" />
             <span>Relatórios</span>
+          </button>
+
+          <button 
+            onClick={() => setActiveTab('terms')} 
+            className={`px-3.5 py-2 text-xs font-extrabold whitespace-nowrap rounded-lg flex-shrink-0 transition-all flex items-center gap-1 ${
+              activeTab === 'terms' ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'
+            }`}
+          >
+            <AlertTriangle className="h-3.5 w-3.5" />
+            <span>Termos</span>
           </button>
         </div>
 
@@ -3784,7 +3732,7 @@ export default function AdminDashboard() {
                       .map(est => {
                         const estDeliveries = financeFilteredDeliveries.filter(d => d.establishmentId === est.id);
                         const count = estDeliveries.length;
-                        const totalBase = estDeliveries.reduce((sum, d) => sum + Number(d.value || 0), 0);
+                        const totalBase = estDeliveries.reduce((sum, d) => sum + Number(d.value || 0) + Number(d.additionalValue || 0), 0);
                         const additionalsTotal = estDeliveries.reduce((sum, d) => sum + Number(d.additionalValue || 0), 0);
                         
                         // ✅ CORREÇÃO CRÍTICA: Total que estabelecimento paga = Base + Adicionais
@@ -4236,7 +4184,149 @@ export default function AdminDashboard() {
         </div>
       )}
 
-      <UserModal
+          {activeTab === 'terms' && (
+            <div className="space-y-6">
+              <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-6">
+                <div className="flex items-center justify-between mb-6">
+                  <div>
+                    <h2 className="text-xl font-bold text-slate-800">Termos Assinados</h2>
+                    <p className="text-xs text-slate-500 mt-0.5">Visualize quais motoboys aceitaram os termos de uso</p>
+                  </div>
+                  <button
+                    onClick={async () => {
+                      if (window.confirm('Tem certeza? Todos os motoboys terão que assinar os termos novamente.')) {
+                        const allUsers = db.getUsers();
+                        const updated = allUsers.map(u => 
+                          u.role === 'rider' 
+                            ? { ...u, termsAcceptedAt: null, termsVersion: null, termsSignature: null, termsSignedPdf: null, updatedAt: new Date().toISOString() }
+                            : u
+                        );
+                        await db.setUsers(updated);
+                        const resetCount = updated.filter(u => u.role === 'rider').length;
+                        alert(`${resetCount} motoboys resetados! Eles assinarão no próximo login.`);
+                        window.location.reload();
+                      }
+                    }}
+                    className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg font-bold text-sm flex items-center gap-2"
+                  >
+                    <AlertTriangle className="h-4 w-4" />
+                    Resetar Todos os Termos
+                  </button>
+                </div>
+
+                <div className="overflow-x-auto">
+                  <table className="w-full">
+                    <thead>
+                      <tr className="border-b border-slate-200">
+                        <th className="text-left py-3 px-4 text-xs font-bold text-slate-600 uppercase">Nome</th>
+                        <th className="text-left py-3 px-4 text-xs font-bold text-slate-600 uppercase">Email</th>
+                        <th className="text-left py-3 px-4 text-xs font-bold text-slate-600 uppercase">Telefone</th>
+                        <th className="text-left py-3 px-4 text-xs font-bold text-slate-600 uppercase">Status</th>
+                        <th className="text-left py-3 px-4 text-xs font-bold text-slate-600 uppercase">Data Aceitação</th>
+                        <th className="text-left py-3 px-4 text-xs font-bold text-slate-600 uppercase">Versão</th>
+                        <th className="text-left py-3 px-4 text-xs font-bold text-slate-600 uppercase">Assinatura</th>
+                        <th className="text-left py-3 px-4 text-xs font-bold text-slate-600 uppercase">Ações</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {users
+                        .filter(u => u.role === 'rider')
+                        .map(rider => (
+                          <tr key={rider.id} className="border-b border-slate-100 hover:bg-slate-50">
+                            <td className="py-3 px-4 text-sm text-slate-800">{rider.name}</td>
+                            <td className="py-3 px-4 text-sm text-slate-600">{rider.email}</td>
+                            <td className="py-3 px-4 text-sm text-slate-600">{rider.phone}</td>
+                            <td className="py-3 px-4">
+                              {rider.termsAcceptedAt ? (
+                                <span className="inline-flex items-center gap-1 px-2 py-1 bg-green-100 text-green-700 rounded-full text-xs font-bold">
+                                  <CheckCheck className="h-5 w-5" />
+                                  Aceito
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 px-2 py-1 bg-amber-100 text-amber-700 rounded-full text-xs font-bold">
+                                  <AlertTriangle className="h-5 w-5" />
+                                  Pendente
+                                </span>
+                              )}
+                            </td>
+                            <td className="py-3 px-4 text-sm text-slate-600">
+                              {rider.termsAcceptedAt 
+                                ? new Date(rider.termsAcceptedAt).toLocaleString('pt-BR', {
+                                    day: '2-digit',
+                                    month: '2-digit',
+                                    year: 'numeric',
+                                    hour: '2-digit',
+                                    minute: '2-digit'
+                                  })
+                                : '-'}
+                            </td>
+                            <td className="py-3 px-4 text-sm text-slate-600">
+                              {rider.termsVersion || '-'}
+                            </td>
+                            <td className="py-3 px-4">
+                              {rider.termsSignature ? (
+                                <button
+                                  onClick={() => {
+                                    setSelectedSignedTerms({
+                                      name: rider.name,
+                                      email: rider.email,
+                                      signature: rider.termsSignature || '',
+                                      acceptedAt: rider.termsAcceptedAt || '',
+                                      version: rider.termsVersion || ''
+                                    });
+                                    setShowSignedTermsViewer(true);
+                                  }}
+                                  className="px-3 py-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-bold flex items-center gap-1"
+                                >
+                                  <FileText className="h-3 w-3" />
+                                  Ver Termos
+                                </button>
+                              ) : (
+                                <span className="text-slate-400 text-xs">-</span>
+                              )}
+                            </td>
+                            <td className="py-3 px-4">
+                              {rider.termsAcceptedAt ? (
+                                <button
+                                  onClick={async () => {
+                                    if (window.confirm(`Resetar os termos de ${rider.name}? Ele terá que assinar novamente no próximo login.`)) {
+                                      const allUsers = db.getUsers();
+                                      const updated = allUsers.map(u => 
+                                        u.id === rider.id
+                                          ? { ...u, termsAcceptedAt: null, termsVersion: null, termsSignature: null, termsSignedPdf: null, updatedAt: new Date().toISOString() }
+                                          : u
+                                      );
+                                      await db.setUsers(updated);
+                                      alert(`Termos de ${rider.name} resetados com sucesso!`);
+                                      loadData();
+                                    }
+                                  }}
+                                  className="px-2 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-bold flex items-center gap-1"
+                                  title="Resetar termos deste motoboy"
+                                >
+                                  <RotateCcw className="h-3 w-3" />
+                                  Reset
+                                </button>
+                              ) : (
+                                <span className="text-slate-400 text-xs">-</span>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                    </tbody>
+                  </table>
+                  
+                  {users.filter(u => u.role === 'rider').length === 0 && (
+                    <div className="text-center py-8 text-slate-500">
+                      Nenhum motoboy cadastrado
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+            <UserModal
         isOpen={showUserModal}
         onClose={() => setShowUserModal(false)}
         editingUser={editingUser}
@@ -4343,6 +4433,21 @@ export default function AdminDashboard() {
         userName={adminUser?.name || 'Admin'}
         onSaveChat={handleSaveScheduleChat}
       />
+
+      {selectedSignedTerms && (
+        <SignedTermsViewer
+          isOpen={showSignedTermsViewer}
+          onClose={() => {
+            setShowSignedTermsViewer(false);
+            setSelectedSignedTerms(null);
+          }}
+          riderName={selectedSignedTerms.name}
+          riderEmail={selectedSignedTerms.email}
+          signature={selectedSignedTerms.signature}
+          acceptedAt={selectedSignedTerms.acceptedAt}
+          version={selectedSignedTerms.version}
+        />
+      )}
     </div>
   );
 }

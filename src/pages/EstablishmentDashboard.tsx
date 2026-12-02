@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -18,6 +18,7 @@ import {
   MessageSquare, 
   Share2, 
   Edit2, 
+  ShieldCheck, 
   Trash2, 
   LocateFixed, 
   AlertTriangle, 
@@ -57,6 +58,7 @@ import BatchDeliveryModal from '../components/BatchDeliveryModal';
 import RiderFinancialMetricsCard from '../components/RiderFinancialMetricsCard';
 import InventoryManager from '../components/InventoryManager';
 import ChatToastBanner, { ChatToast } from '../components/ChatToastBanner';
+import ChangePasswordModal from '../components/ChangePasswordModal';
 import { sendDeviceNotification, playNotificationSound, requestNotificationPermission } from '../utils/notifications';
 
 const ONLINE_THRESHOLD_MS = 1 * 60 * 1000; // 1 minuto (60 segundos)
@@ -128,6 +130,7 @@ export default function EstablishmentDashboard() {
   const [showDeliveryModal, setShowDeliveryModal] = useState(false);
   const [isSubmittingDelivery, setIsSubmittingDelivery] = useState(false);
   const [showBatchModal, setShowBatchModal] = useState(false);
+  const [showChangePasswordModal, setShowChangePasswordModal] = useState(false);
   const [editingDelivery, setEditingDelivery] = useState<Delivery | null>(null);
   const [deliveryForm, setDeliveryForm] = useState({
     riderId: '',
@@ -1162,7 +1165,7 @@ export default function EstablishmentDashboard() {
 
   const todayDeliveries = deliveries.filter(d => isSameDayString(d.date, todayStr));
   const todayApprovedDeliveries = todayDeliveries.filter(d => d.status === 'active');
-  const todayRevenue = todayApprovedDeliveries.reduce((sum, d) => sum + Number(d.value || 0), 0);
+  const todayRevenue = todayApprovedDeliveries.reduce((sum, d) => sum + Number(d.value || 0) + Number(d.additionalValue || 0), 0);
   const onlineRidersCount = onlineScheduledRiderLocations.length;
   const pendingDeliveries = deliveries.filter(d => d.status === 'pending');
 
@@ -1299,6 +1302,14 @@ export default function EstablishmentDashboard() {
             >
               <Layers className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">Lançar em Lote</span>
+            </button>
+            <button
+              onClick={() => setShowChangePasswordModal(true)}
+              className="flex items-center space-x-1 text-xs font-bold text-indigo-400 hover:text-indigo-300 transition-colors"
+              title="Alterar Senha"
+            >
+              <ShieldCheck className="h-4 w-4" />
+              <span>Alterar Senha</span>
             </button>
             <button
               onClick={handleLogout}
@@ -2458,6 +2469,13 @@ export default function EstablishmentDashboard() {
         userName={currentEst?.name || user?.name || 'Gerente'}
         onSaveChat={handleSaveScheduleChat}
       />
+
+      {showChangePasswordModal && (
+        <ChangePasswordModal
+          userId={user!.id}
+          onClose={() => setShowChangePasswordModal(false)}
+        />
+      )}
     </div>
   );
 }

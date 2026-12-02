@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -52,7 +52,22 @@ export default function Login() {
           return;
         }
 
+        console.log('🔑 Login: setCurrentUser chamado', { 
+          userId: user.id, 
+          userName: user.name,
+          termsVersion: user.termsVersion,
+          termsAcceptedAt: user.termsAcceptedAt 
+        });
         db.setCurrentUser(user);
+
+        // Verificar se precisa resetar a senha (exceto admin)
+        if (user.mustResetPassword && user.role !== 'admin') {
+          navigate('/force-change-password', { 
+            replace: true,
+            state: { userId: user.id, userName: user.name }
+          });
+          return;
+        }
 
         if (user.role === 'admin') {
           navigate('/admin', { replace: true });
@@ -171,6 +186,17 @@ export default function Login() {
               <span>Entrar no Sistema</span>
             )}
           </button>
+          
+          {/* 🆕 Link Esqueci Senha */}
+          <div className="text-center">
+            <button
+              type="button"
+              onClick={() => navigate('/forgot-password')}
+              className="text-xs font-semibold text-indigo-600 hover:text-indigo-700 transition-colors"
+            >
+              Esqueci minha senha
+            </button>
+          </div>
         </form>
 
         {/* Security badge */}

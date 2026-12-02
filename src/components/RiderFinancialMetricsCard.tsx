@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import React from 'react';
 import { Delivery } from '../utils/db';
@@ -27,7 +27,7 @@ export default function RiderFinancialMetricsCard({
   periodLabel
 }: RiderFinancialMetricsCardProps) {
   const count = deliveries.length;
-  const grossVal = deliveries.reduce((sum, d) => sum + Number(d.value || 0), 0);
+  const grossVal = deliveries.reduce((sum, d) => sum + Number(d.value || 0) + Number(d.additionalValue || 0), 0);
   const totalAdditionals = deliveries.reduce((sum, d) => sum + Number(d.additionalValue || 0), 0);
   
   // Corridas de mesmo endereço (R$ 4 ou deliveryType same_address)

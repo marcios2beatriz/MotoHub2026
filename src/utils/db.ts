@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { supabase } from './supabase';
 import { realtimeGps } from './realtimeGps';
@@ -21,6 +21,10 @@ export interface User {
   mustResetPassword?: boolean;
   establishmentId?: string;
   updatedAt?: string;
+  termsAcceptedAt?: string;
+  termsVersion?: string;
+  termsSignature?: string;
+  termsSignedPdf?: string;
 }
 
 export interface Establishment {
@@ -522,7 +526,11 @@ export const db = {
         cpf: u.cpf,
         password_hash: u.passwordHash,
         must_reset_password: u.mustResetPassword || false,
-        establishment_id: u.establishmentId || null
+        establishment_id: u.establishmentId || null,
+        terms_accepted_at: u.termsAcceptedAt || null,
+        terms_version: u.termsVersion || null,
+        terms_signature: u.termsSignature || null,
+        terms_signed_pdf: u.termsSignedPdf || null
       }));
       
       await supabase.from('users').upsert(payload1, { 
@@ -542,6 +550,44 @@ export const db = {
     // ✅ OTIMIZAÇÃO: Removido pullFromSupabase() - Realtime já sincroniza automaticamente
   },
 
+  async updateUserTerms(userId: string, termsData: {
+    termsAcceptedAt: string;
+    termsVersion: string;
+    termsSignature: string;
+    termsSignedPdf: string;
+  }) {
+    console.log('🔧 [db.updateUserTerms] Iniciando atualização:', { userId, termsData });
+    
+    // Atualizar na memória
+    const userIndex = memoryUsers.findIndex(u => u.id === userId);
+    console.log('🔧 [db.updateUserTerms] User index na memória:', userIndex);
+    if (userIndex !== -1) {
+      memoryUsers[userIndex] = {
+        ...memoryUsers[userIndex],
+        ...termsData,
+        updatedAt: new Date().toISOString()
+      };
+    }
+
+    // Atualizar no Supabase (apenas campos de termos, não precisa de senha)
+    const { error } = await supabase
+      .from('users')
+      .update({
+        terms_accepted_at: termsData.termsAcceptedAt,
+        terms_version: termsData.termsVersion,
+        terms_signature: termsData.termsSignature,
+        terms_signed_pdf: termsData.termsSignedPdf
+      })
+      .eq('id', userId);
+
+    if (error) {
+      console.error('❌ [db.updateUserTerms] Erro ao atualizar no Supabase:', error);
+      throw error;
+    }
+
+    console.log(`✅ [db.updateUserTerms] Termos salvos no Supabase para usuário ${userId}`);
+    console.log('✅ [db.updateUserTerms] Dados salvos:', { termsVersion: termsData.termsVersion, termsAcceptedAt: termsData.termsAcceptedAt });
+  },
   async fetchUserByEmail(email: string): Promise<User | null> {
     const cleanEmail = email.trim().toLowerCase();
     
@@ -563,9 +609,20 @@ export const db = {
         passwordHash: data.password_hash || '',
         mustResetPassword: data.must_reset_password || false,
         establishmentId: data.establishment_id || undefined,
+        termsAcceptedAt: data.terms_accepted_at || undefined,
+        termsVersion: data.terms_version || undefined,
+        termsSignature: data.terms_signature || undefined,
+        termsSignedPdf: data.terms_signed_pdf || undefined,
         createdAt: data.created_at,
         updatedAt: data.updated_at
       };
+      
+      console.log('🔍 [fetchUserByEmail] Usuário carregado do Supabase:', { 
+        userId: user.id,
+        userName: user.name,
+        termsVersion: user.termsVersion,
+        termsAcceptedAt: user.termsAcceptedAt 
+      });
 
       const existingIdx = memoryUsers.findIndex(u => u.id === user.id);
       if (existingIdx >= 0) {
@@ -1410,7 +1467,8 @@ export const db = {
         .from('users')
         .select(`
           id, name, email, role, active, phone, cpf,
-          password_hash, must_reset_password, establishment_id
+          password_hash, must_reset_password, establishment_id,
+          terms_accepted_at, terms_version, terms_signature, terms_signed_pdf
         `);
       
       if (usersError) {
@@ -1430,6 +1488,10 @@ export const db = {
           passwordHash: u.password_hash || '', // Agora busca do banco
           mustResetPassword: u.must_reset_password || false,
           establishmentId: u.establishment_id || undefined,
+          termsAcceptedAt: u.terms_accepted_at || undefined,
+          termsVersion: u.terms_version || undefined,
+          termsSignature: u.terms_signature || undefined,
+          termsSignedPdf: u.terms_signed_pdf || undefined,
           createdAt: new Date().toISOString(), // Valor padrão
           updatedAt: new Date().toISOString()  // Valor padrão
         }));

@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -1618,7 +1618,7 @@ export default function RiderDashboard() {
         )}
 
         {/* 🆕 ABA: CONFIRMAÇÃO DE PEDIDOS iFood */}
-        {activeTab === 'confirmation' && (
+        <div className={activeTab === 'confirmation' ? '' : 'hidden'}>
           <div className="space-y-4">
             <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
               {/* Header com título e botão de recarregar */}
@@ -1670,8 +1670,8 @@ export default function RiderDashboard() {
                 </p>
               </div>
             </div>
-          </div>
-        )}
+            </div>
+            </div>
 
         {activeTab === 'schedules' && (
           <div className="space-y-6">
